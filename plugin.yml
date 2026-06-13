@@ -1,0 +1,26 @@
+name: PR Agent
+description: Run PR-Agent AI-powered pull request review, description and code suggestions on pull request builds
+author: https://github.com/elijahchancey
+requirements:
+  - docker
+configuration:
+  properties:
+    image:
+      type: string
+    version:
+      type: string
+    describe:
+      type: boolean
+    review:
+      type: boolean
+    improve:
+      type: boolean
+    model:
+      type: string
+    pr_url:
+      type: string
+    env:
+      type: array
+      items:
+        type: string
+  additionalProperties: false

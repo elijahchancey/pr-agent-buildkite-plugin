@@ -1,0 +1,8 @@
+steps:
+  - label: ":sparkles: Lint"
+    plugins:
+      - plugin-linter#v3.3.0:
+          id: elijahchancey/pr-agent
+
+  - label: ":bash: Tests"
+    command: docker run --rm -v "$PWD:/plugin:ro" buildkite/plugin-tester

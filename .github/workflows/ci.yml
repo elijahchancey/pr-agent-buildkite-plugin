@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run buildkite plugin linter
+        run: docker run --rm -v "$PWD:/plugin:ro" buildkite/plugin-linter --id elijahchancey/pr-agent
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run bats tests
+        run: docker run --rm -v "$PWD:/plugin:ro" buildkite/plugin-tester

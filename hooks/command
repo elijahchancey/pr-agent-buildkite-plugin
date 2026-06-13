@@ -1,0 +1,84 @@
+#!/bin/bash
+set -euo pipefail
+
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# shellcheck source=lib/plugin.bash
+source "${DIR}/lib/plugin.bash"
+
+if [[ "${BUILDKITE_PULL_REQUEST:-false}" == "false" || -z "${BUILDKITE_PULL_REQUEST:-}" ]]; then
+  echo "--- :robot_face: pr-agent: not a pull request build, skipping"
+  exit 0
+fi
+
+image="$(plugin_read_config IMAGE "pragent/pr-agent")"
+version="$(plugin_read_config VERSION "latest")"
+model="$(plugin_read_config MODEL "")"
+pr_url="$(plugin_read_config PR_URL "")"
+
+if [[ -z "$pr_url" ]]; then
+  if ! pr_url="$(pr_url_for_build "${BUILDKITE_REPO}" "${BUILDKITE_PULL_REQUEST}")"; then
+    echo "^^^ +++"
+    echo ":warning: pr-agent: cannot derive a pull request URL from BUILDKITE_REPO='${BUILDKITE_REPO}'." >&2
+    echo "Set the 'pr_url' plugin option for repositories hosted outside github.com/bitbucket.org/gitlab.com." >&2
+    exit 1
+  fi
+
+  read -r host _ <<<"$(parse_repo_url "${BUILDKITE_REPO}")"
+  if [[ -z "${CONFIG__GIT_PROVIDER:-}" ]]; then
+    export CONFIG__GIT_PROVIDER="$(git_provider_for_host "$host")"
+  fi
+fi
+
+# Convenience mappings to pr-agent's dynaconf-style variables
+if [[ -n "${GITHUB_TOKEN:-}" && -z "${GITHUB__USER_TOKEN:-}" ]]; then
+  export GITHUB__USER_TOKEN="${GITHUB_TOKEN}"
+fi
+if [[ -n "${OPENAI_API_KEY:-}" && -z "${OPENAI__KEY:-}" ]]; then
+  export OPENAI__KEY="${OPENAI_API_KEY}"
+fi
+if [[ -n "${ANTHROPIC_API_KEY:-}" && -z "${ANTHROPIC__KEY:-}" ]]; then
+  export ANTHROPIC__KEY="${ANTHROPIC_API_KEY}"
+fi
+if [[ -n "$model" ]]; then
+  export CONFIG__MODEL="$model"
+fi
+export GITHUB__DEPLOYMENT_TYPE="${GITHUB__DEPLOYMENT_TYPE:-user}"
+
+# Forward every dynaconf-style variable (SECTION__KEY) into the container by
+# name only, so secret values never appear in process listings or build logs.
+env_args=()
+while IFS= read -r var; do
+  env_args+=("-e" "$var")
+done < <(compgen -e | grep -E '^[A-Z][A-Z0-9_]*__[A-Z0-9_]+$' || true)
+
+# Forward any extra variables requested via the 'env' plugin option
+plugin_read_list_into_result ENV
+for var in ${result[@]+"${result[@]}"}; do
+  env_args+=("-e" "$var")
+done
+
+commands=()
+if [[ "$(plugin_read_config DESCRIBE "true")" =~ ^(true|on|1)$ ]]; then
+  commands+=("describe")
+fi
+if [[ "$(plugin_read_config REVIEW "true")" =~ ^(true|on|1)$ ]]; then
+  commands+=("review")
+fi
+if [[ "$(plugin_read_config IMPROVE "true")" =~ ^(true|on|1)$ ]]; then
+  commands+=("improve")
+fi
+
+if [[ ${#commands[@]} -eq 0 ]]; then
+  echo "--- :robot_face: pr-agent: describe, review and improve are all disabled, nothing to do"
+  exit 0
+fi
+
+for command in "${commands[@]}"; do
+  echo "--- :robot_face: pr-agent ${command} (${pr_url})"
+  docker run --rm \
+    ${env_args[@]+"${env_args[@]}"} \
+    "${image}:${version}" \
+    --pr_url="${pr_url}" \
+    "${command}"
+done
